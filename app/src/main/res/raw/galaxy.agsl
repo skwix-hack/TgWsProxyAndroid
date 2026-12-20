@@ -1,0 +1,86 @@
+// Galaxy star field adapted from David Haz / React Bits. License in app assets.
+uniform float2 resolution;
+uniform float elapsed;
+uniform float depth;
+uniform float lightTheme;
+uniform float warp;
+
+float Hash21(float2 p) {
+  p = fract(p * float2(123.34, 456.21));
+  p += dot(p, p + 45.32);
+  return fract(p.x * p.y);
+}
+
+float tri(float x) {
+  return abs(fract(x) * 2.0 - 1.0);
+}
+
+float tris(float x) {
+  float t = fract(x);
+  return 1.0 - smoothstep(0.0, 1.0, abs(2.0 * t - 1.0));
+}
+
+float trisn(float x) {
+  float t = fract(x);
+  return 2.0 * (1.0 - smoothstep(0.0, 1.0, abs(2.0 * t - 1.0))) - 1.0;
+}
+
+
+float star(float2 uv, float flare, float2 radial, float squash, float intensity) {
+    float along = dot(uv, radial);
+    float distance = sqrt(max(dot(uv, uv) - squash * along * along, 0.000001));
+    float glow = intensity / distance;
+    glow += smoothstep(0.0, 1.0, 1.0 - abs(uv.x * uv.y * 1000.0)) * flare * 0.26;
+    uv = float2(uv.x + uv.y, uv.y - uv.x) * 0.7071;
+    glow += smoothstep(0.0, 1.0, 1.0 - abs(uv.x * uv.y * 1000.0)) * flare * 0.08;
+    float bound = mix(1.0, 1.0 - smoothstep(0.55, 1.0, length(uv)), min(warp * 4.0, 1.0));
+    return glow * (1.0 - smoothstep(0.2, 1.0, distance)) * bound;
+}
+
+float3 starLayer(float2 uv, float2 radial, float squash, float intensity) {
+    float2 grid = fract(uv) - 0.5;
+    float2 cell = floor(uv);
+    float3 color = float3(0.0);
+    float reach = warp > 0.0 && warp < 0.25 ? 1.0 + warp * 5.0 : 1.0;
+    for (int y = -1; y <= 1; y++) {
+        for (int x = -1; x <= 1; x++) {
+            float2 offset = float2(float(x), float(y));
+            float2 id = cell + offset;
+            float seed = Hash21(id);
+            float2 drift = float2(tris(seed * 34.0 + elapsed * 0.075), tris(seed * 38.0 + elapsed * 0.025)) - 0.5;
+            float2 point = grid - offset - drift;
+            if (dot(point, point) >= reach * reach) continue;
+            float size = fract(seed * 345.32);
+            float flare = smoothstep(0.9, 1.0, size) * tri((elapsed * 0.38 + 0.7) / (3.0 * seed + 1.0));
+            float hue = Hash21(id + 7.0);
+            float3 tint = mix(float3(0.38, 0.57, 0.98), float3(0.90, 0.81, 1.0), hue);
+            float twinkle = 1.0 + 0.29 * trisn(elapsed * 0.76 + seed * 6.2831);
+            color += star(point, flare, radial, squash, intensity) * twinkle * size * tint;
+        }
+    }
+    return color;
+}
+
+half4 main(float2 position) {
+    float2 uv = (position - resolution * float2(0.50, 0.36)) / resolution.y;
+    float angle = 0.18 + elapsed * 0.035;
+    float s = sin(angle);
+    float c = cos(angle);
+    uv = float2(uv.x * c - uv.y * s, uv.x * s + uv.y * c);
+    float2 radial = uv / max(length(uv), 0.0001);
+    float stretch = 1.0 + warp * 5.0;
+    float squash = 1.0 - 1.0 / (stretch * stretch);
+    float intensity = 0.013 / pow(stretch, 0.6);
+    float3 stars = float3(0.0);
+    for (int layer = 0; layer < 4; layer++) {
+        float level = float(layer) / 4.0;
+        float distance = fract(level + depth);
+        float scale = mix(28.0, 0.9, distance);
+        stars += starLayer(uv * scale + level * 453.32, radial, squash, intensity)
+            * distance * (1.0 - smoothstep(0.9, 1.0, distance));
+    }
+    float haze = 1.0 / (1.0 + dot(uv, uv) * 24.0);
+    float3 night = float3(0.029, 0.041, 0.066) + float3(0.026, 0.044, 0.082) * haze + stars * 0.88;
+    float3 daylight = float3(0.938, 0.932, 0.977) - float3(0.06, 0.08, 0.024) * haze - stars * 0.28;
+    return half4(half3(clamp(mix(night, daylight, lightTheme), 0.0, 1.0)), 1.0);
+}

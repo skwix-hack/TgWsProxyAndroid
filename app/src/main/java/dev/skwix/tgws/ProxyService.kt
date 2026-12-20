@@ -8,10 +8,13 @@ import com.chaquo.python.Python
 import com.chaquo.python.android.AndroidPlatform
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.MutableStateFlow
+data class RouteSearchProgress(val checked: Int = 0, val total: Int = 0, val detail: String = "")
+
 object ProxyState {
     val status = MutableStateFlow("stopped")
     val error = MutableStateFlow("")
     val logs = MutableStateFlow("")
+    val routeProgress = MutableStateFlow(RouteSearchProgress())
     @Volatile var readLogs = false
 }
 class ProxyService : Service() {
@@ -37,6 +40,8 @@ class ProxyService : Service() {
         if (monitoring) return START_NOT_STICKY
         monitoring = true
         stopRequested = false
+        ProxyState.error.value = ""
+        ProxyState.routeProgress.value = RouteSearchProgress()
         ProxyState.status.value = "starting"
         scope.launch { runProxy() }
         return START_NOT_STICKY
@@ -49,16 +54,21 @@ class ProxyService : Service() {
             val prefs = getSharedPreferences("settings", MODE_PRIVATE)
             bridge.callAttr("start", prefs.getInt("port", 1443), prefs.getString("secret", ""),
                 prefs.getBoolean("verbose", false), prefs.getBoolean("reconnect", true),
-                prefs.getString("routing", "dc4"))
+                prefs.getString("routing", "auto"))
             if (stopRequested) bridge.callAttr("stop")
             var previous = ""
             while (currentCoroutineContext().isActive) {
                 val state = bridge.callAttr("status").toString()
-                ProxyState.status.value = state
+                ProxyState.status.value = if (stopRequested && state !in listOf("stopped", "error")) "stopping" else state
+                val progress = bridge.callAttr("search_progress").asList()
+                ProxyState.routeProgress.value = RouteSearchProgress(
+                    progress[0].toInt(), progress[1].toInt(), progress[2].toString()
+                )
                 if (state != previous) {
                     ProxyState.error.value = bridge.callAttr("error").toString()
                     val message = when (state) {
                         "running" -> "Прокси запущен"
+                        "searching" -> "Ищем маршрут"
                         "starting" -> "Запускается…"
                         else -> "Остановка…"
                     }
@@ -78,6 +88,7 @@ class ProxyService : Service() {
             ProxyState.status.value = "error"
         } finally {
             engine?.callAttr("stop")
+            engine = null
             monitoring = false
             stopForeground(STOP_FOREGROUND_REMOVE)
             stopSelf()

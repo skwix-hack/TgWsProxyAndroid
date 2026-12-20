@@ -37,13 +37,6 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import coil.imageLoader
-import coil.ImageLoader
-import coil.compose.AsyncImage
-import coil.decode.GifDecoder
-import coil.decode.ImageDecoderDecoder
-import coil.request.ImageRequest
-import coil.request.repeatCount
 import java.security.SecureRandom
 
 class MainActivity : ComponentActivity() {
@@ -65,12 +58,20 @@ class MainActivity : ComponentActivity() {
 }
 
 private val DarkColors = darkColorScheme(
-    primary = Color(0xFFCBB5FF), onPrimary = Color(0xFF29213D),
-    background = Color(0xFF171724), surface = Color(0xFF171724),
-    surfaceVariant = Color(0xFF29283D), onSurface = Color(0xFFF0E9FF),
-    onSurfaceVariant = Color(0xFFBDB5CF), secondaryContainer = Color(0xFF39304F),
-    onSecondaryContainer = Color(0xFFEADDFF), outline = Color(0xFF857C97))
-private val LightColors = lightColorScheme(primary=Color(0xFF70539C), background=Color(0xFFFFF8FF), surface=Color(0xFFFFF8FF), surfaceVariant=Color(0xFFECE4F4))
+    primary = Color(0xFFC7DAF0), onPrimary = Color(0xFF142439),
+    background = Color(0xFF080C14), surface = Color(0xFF151E2C),
+    surfaceVariant = Color(0xFF233348), onSurface = Color(0xFFF5F4FC),
+    onSurfaceVariant = Color(0xFFBBCDE0), secondary = Color(0xFFB5CBE4),
+    secondaryContainer = Color(0xFF26384E), onSecondaryContainer = Color(0xFFE2EDFC),
+    tertiary = Color(0xFFA4E6C8), error = Color(0xFFFFB6AD),
+    outline = Color(0xFF879AAF), outlineVariant = Color(0xFF35455A))
+private val LightColors = lightColorScheme(
+    primary = Color(0xFF54417A), background = Color(0xFFF1EEFA),
+    surface = Color(0xFFFCFCFF), surfaceVariant = Color(0xFFE4E9F5),
+    onBackground = Color(0xFF191D2B), onSurface = Color(0xFF191D2B),
+    onSurfaceVariant = Color(0xFF4A5770), secondary = Color(0xFF5E498C),
+    secondaryContainer = Color(0xFFE7DEFF), onSecondaryContainer = Color(0xFF332351),
+    tertiary = Color(0xFF176348), error = Color(0xFF9B332D), outline = Color(0xFF6A7690))
 
 @Composable
 fun App() {
@@ -84,10 +85,13 @@ fun App() {
     var page by rememberSaveable { mutableIntStateOf(0) }
     val status by ProxyState.status.collectAsStateWithLifecycle()
     val error by ProxyState.error.collectAsStateWithLifecycle()
-    val active = status == "running" || status == "starting" || status == "stopping"
+    val routeProgress by ProxyState.routeProgress.collectAsStateWithLifecycle()
+    val active = status in listOf("running", "searching", "starting", "stopping")
     val dark = theme == "Тёмная" || theme == "Системная" && isSystemInDarkTheme()
     MaterialTheme(colorScheme = if (dark) DarkColors else LightColors) {
-        Scaffold(bottomBar = {
+        Box(Modifier.fillMaxSize()) {
+        GalaxyBackground(dark, animations, page)
+        Scaffold(containerColor = Color.Transparent, bottomBar = {
             NavigationBar(containerColor = MaterialTheme.colorScheme.surfaceVariant) {
                 listOf("Главная" to Icons.Outlined.Home, "Настройки" to Icons.Outlined.Settings, "Журнал" to Icons.Outlined.Description).forEachIndexed { index, item ->
                     NavigationBarItem(selected = page == index, onClick = { page = index }, icon = { Icon(item.second, item.first) }, label = { Text(item.first) }, colors = NavigationBarItemDefaults.colors(indicatorColor = MaterialTheme.colorScheme.primary, selectedIconColor = MaterialTheme.colorScheme.onPrimary))
@@ -96,10 +100,10 @@ fun App() {
         }) { padding ->
             Column(Modifier.fillMaxSize().padding(padding)) {
                 Text("TG WS Proxy", Modifier.padding(horizontal=24.dp, vertical=18.dp), fontSize=20.sp, fontWeight=FontWeight.Bold)
-                AnimatedContent(targetState=page, transitionSpec={ (fadeIn(tween(220)) + slideInHorizontally(tween(260)) { it / 12 }).togetherWith(fadeOut(tween(140))) }, label="navigation") { selected ->
+                AnimatedContent(targetState=page, transitionSpec={ if (animations) (fadeIn(tween(220)) + slideInHorizontally(tween(260)) { it / 12 }).togetherWith(fadeOut(tween(140))) else EnterTransition.None.togetherWith(ExitTransition.None) }, label="navigation") { selected ->
                     when(selected) {
-                        0 -> Home(status, error, port, animations, onToggle = {
-                            if (status == "running") context.startService(Intent(context, ProxyService::class.java).setAction("STOP"))
+                        0 -> Home(status, error, port, routeProgress, onToggle = {
+                            if (status == "running" || status == "searching") context.startService(Intent(context, ProxyService::class.java).setAction("STOP"))
                             else (context as MainActivity).startProxy()
                         }, onTelegram = {
                             openLink(context, "tg://proxy?server=127.0.0.1&port=$port&secret=dd${prefs.getString("secret", "")}")
@@ -126,43 +130,51 @@ fun App() {
                 }
             }
         }
+        }
     }
 }
 
 @Composable
-fun Duck(name: String, animate: Boolean, modifier: Modifier = Modifier) {
-    val context = LocalContext.current
-    val loader = context.imageLoader
-    val request = remember(name, animate) { ImageRequest.Builder(context).data("file:///android_asset/$name.${if (!animate) "png" else if (Build.VERSION.SDK_INT >= 28) "webp" else "gif"}").repeatCount(-1).build() }
-    AsyncImage(model=request, imageLoader=loader, contentDescription="Утка Utya", modifier=modifier)
-}
-
-@Composable
-fun Home(status: String, error: String, port: Int, animations: Boolean, onToggle: () -> Unit, onTelegram: () -> Unit) {
+fun Home(status: String, error: String, port: Int, routeProgress: RouteSearchProgress, onToggle: () -> Unit, onTelegram: () -> Unit) {
     val interaction = remember { MutableInteractionSource() }
     val pressed by interaction.collectIsPressedAsState()
     val buttonScale by animateFloatAsState(if (pressed) .95f else 1f, spring(dampingRatio=.65f, stiffness=400f), label="power press")
     val running = status == "running"
+    val searching = status == "searching"
     val busy = status == "starting" || status == "stopping"
-    val title = when(status) { "running" -> "Прокси запущен"; "starting" -> "Запускаем…"; "stopping" -> "Останавливаем…"; "error" -> "Не удалось запустить"; else -> "Готов к запуску" }
+    val title = when(status) { "running" -> "Прокси запущен"; "searching" -> "Ищем маршрут"; "starting" -> "Запускаем прокси"; "stopping" -> "Останавливаем прокси"; "error" -> "Ошибка прокси"; else -> "Прокси выключен" }
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal=24.dp), horizontalAlignment=Alignment.CenterHorizontally) {
         Text(title, Modifier.fillMaxWidth().padding(top=14.dp), fontSize=34.sp, lineHeight=39.sp, fontWeight=FontWeight.Bold)
-        Text(if(running) "Добавьте прокси в Telegram и оставайтесь на связи" else "Подключите Telegram через локальный прокси", Modifier.fillMaxWidth().padding(top=12.dp), color=MaterialTheme.colorScheme.onSurfaceVariant, fontSize=16.sp)
+        val subtitle = when(status) {
+            "searching" -> "Проверяем соединения с Telegram"
+            "starting" -> "Открываем локальный порт."
+            "stopping" -> "Закрываем текущие соединения."
+            "error" -> "Проверьте журнал или попробуйте снова."
+            else -> null
+        }
+        if (subtitle != null) Text(subtitle, Modifier.fillMaxWidth().padding(top=12.dp), color=MaterialTheme.colorScheme.onSurfaceVariant, fontSize=16.sp)
         Spacer(Modifier.height(36.dp))
         Box(Modifier.size(270.dp), contentAlignment=Alignment.Center) {
             FilledIconButton(onClick=onToggle, enabled=!busy, modifier=Modifier.size(244.dp).graphicsLayer { scaleX=buttonScale; scaleY=buttonScale }, shape=CircleShape, interactionSource=interaction) {
                 if(busy) CircularProgressIndicator(Modifier.size(62.dp), color=MaterialTheme.colorScheme.onPrimary)
-                else Icon(if(running) Icons.Outlined.Stop else Icons.Outlined.PowerSettingsNew, if(running) "Остановить прокси" else "Запустить прокси", Modifier.size(100.dp))
+                else Icon(if(running || searching) Icons.Outlined.Stop else Icons.Outlined.PowerSettingsNew, if(searching) "Отменить поиск" else if(running) "Остановить прокси" else "Запустить прокси", Modifier.size(100.dp))
             }
-            Duck("utya-plane", animations, Modifier.size(104.dp).align(Alignment.BottomEnd))
         }
         Spacer(Modifier.height(20.dp))
-        Text(if(running) "Остановить прокси" else if(busy) "Подождите немного" else "Запустить прокси", fontSize=22.sp, fontWeight=FontWeight.Bold)
+        Text(when(status) { "running" -> "Остановить прокси"; "searching" -> "Отменить поиск"; "starting" -> "Запускаем…"; "stopping" -> "Останавливаем…"; "error" -> "Запустить снова"; else -> "Запустить прокси" }, fontSize=22.sp, fontWeight=FontWeight.Bold)
+        if (searching || (status == "starting" && routeProgress.total > 0)) {
+            Spacer(Modifier.height(18.dp))
+            if (routeProgress.total > 0) {
+                LinearProgressIndicator(progress = { (routeProgress.checked.toFloat() / routeProgress.total).coerceIn(0f, 1f) }, modifier = Modifier.fillMaxWidth())
+                Text("Проверено ${routeProgress.checked} из ${routeProgress.total} маршрутов", Modifier.padding(top = 8.dp))
+            } else LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
+            if (routeProgress.detail.isNotBlank()) Text(routeProgress.detail, Modifier.padding(top = 6.dp), color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
         Spacer(Modifier.height(28.dp))
         Surface(shape=RoundedCornerShape(24.dp), color=MaterialTheme.colorScheme.surfaceVariant) {
             Row(Modifier.fillMaxWidth().padding(20.dp), verticalAlignment=Alignment.CenterVertically, horizontalArrangement=Arrangement.SpaceBetween) {
                 Icon(Icons.Outlined.Layers, null)
-                Text("MTProto", fontWeight=FontWeight.Medium)
+                Text("Локальный адрес", fontWeight=FontWeight.Medium)
                 Text("127.0.0.1:$port", fontSize=14.sp)
             }
         }
@@ -180,11 +192,11 @@ fun SettingsPage(port: Int, active: Boolean, animations: Boolean, verbose: Boole
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal=24.dp)) {
         Row(Modifier.fillMaxWidth(), verticalAlignment=Alignment.CenterVertically, horizontalArrangement=Arrangement.SpaceBetween) {
             Text("Настройки", fontSize=32.sp, fontWeight=FontWeight.Bold)
-            Duck("utya-map", animations, Modifier.size(72.dp))
         }
         Section("Подключение")
         SettingRow(Icons.Outlined.Dns, "Порт прокси", if(active) "Для изменения остановите прокси" else "Локальный адрес · 127.0.0.1", { if(!active) {input=port.toString();editPort=true} }) { Text(port.toString()); Icon(Icons.Outlined.ChevronRight,null) }
         RoutingSetting(active)
+        SettingRow(Icons.Outlined.Refresh, "Перезапуск при обрыве", "Применится при следующем запуске", {onReconnect(!reconnect)}) { Switch(checked=reconnect, onCheckedChange=onReconnect) }
         Section("Оформление")
         Text("Тема приложения", Modifier.padding(vertical=12.dp), fontSize=17.sp)
         Row(Modifier.fillMaxWidth(), horizontalArrangement=Arrangement.spacedBy(6.dp)) {
@@ -192,7 +204,7 @@ fun SettingsPage(port: Int, active: Boolean, animations: Boolean, verbose: Boole
                 FilterChip(selected=theme==value, onClick={onTheme(value)}, label={Text(value, fontSize=12.sp)}, modifier=Modifier.weight(1f))
             }
         }
-        SettingRow(Icons.Outlined.AutoAwesome, "Анимации утки", "На главной и в настройках", {onAnimations(!animations)}) { Switch(checked=animations, onCheckedChange=onAnimations) }
+        SettingRow(Icons.Outlined.AutoAwesome, "Анимация Galaxy", "Движение звёзд и переходы между экранами", {onAnimations(!animations)}) { Switch(checked=animations, onCheckedChange=onAnimations) }
         Section("Диагностика")
         SettingRow(Icons.Outlined.Description, "Подробный журнал", "Применится при следующем запуске", {onVerbose(!verbose)}) { Switch(checked=verbose, onCheckedChange=onVerbose) }
         SettingRow(Icons.Outlined.ReceiptLong, "Открыть журнал", "События подключения", onLogs) { Icon(Icons.Outlined.ChevronRight,null) }
@@ -200,7 +212,7 @@ fun SettingsPage(port: Int, active: Boolean, animations: Boolean, verbose: Boole
         SettingRow(Icons.Outlined.Code, "Оригинальный TG WS Proxy", "Flowseal · GitHub", {openLink(context,"https://github.com/Flowseal/tg-ws-proxy")}) { Icon(Icons.Outlined.OpenInNew,null) }
         SettingRow(Icons.Outlined.EmojiEmotions, "Стикеры Utya Duck", "Открыть набор в Telegram", {openLink(context,"https://t.me/addstickers/UtyaDuck")}) { Icon(Icons.Outlined.OpenInNew,null) }
         Text("by skwix", Modifier.align(Alignment.CenterHorizontally).padding(top=24.dp), color=MaterialTheme.colorScheme.primary, fontWeight=FontWeight.SemiBold)
-        Text("TG WS Proxy для Android · 0.2.0", Modifier.align(Alignment.CenterHorizontally).padding(top=8.dp,bottom=28.dp), color=MaterialTheme.colorScheme.onSurfaceVariant, fontSize=12.sp)
+        Text("TG WS Proxy для Android · 0.7.0", Modifier.align(Alignment.CenterHorizontally).padding(top=8.dp,bottom=28.dp), color=MaterialTheme.colorScheme.onSurfaceVariant, fontSize=12.sp)
     }
     if(editPort) AlertDialog(onDismissRequest={editPort=false}, title={Text("Порт прокси")}, text={OutlinedTextField(value=input,onValueChange={input=it.filter(Char::isDigit).take(5)}, label={Text("1024–65535")}, keyboardOptions=KeyboardOptions(keyboardType=KeyboardType.Number), isError=input.toIntOrNull() !in 1024..65535)}, confirmButton={TextButton(enabled=input.toIntOrNull() in 1024..65535,onClick={onPort(input.toInt());editPort=false}){Text("Сохранить")}}, dismissButton={TextButton(onClick={editPort=false}){Text("Отмена")}})
 }
@@ -234,11 +246,12 @@ fun RoutingSetting(active: Boolean) {
     val context = LocalContext.current
     val prefs = remember { context.getSharedPreferences("settings", 0) }
     val options = listOf(
-        "dc4" to "Медиа · DC4",
+        "auto" to "Автопоиск",
+        "dc4" to "Медиа через DC4",
         "direct" to "Без перенаправлений",
-        "original" to "Исходный · DC2 и DC4"
+        "original" to "Медиа через DC2 и DC4"
     )
-    var selected by remember { mutableStateOf(prefs.getString("routing", "dc4")!!) }
+    var selected by remember { mutableStateOf(prefs.getString("routing", "auto").takeIf { value -> options.any { it.first == value } } ?: "auto") }
     var open by remember { mutableStateOf(false) }
     SettingRow(Icons.Outlined.Route, "Маршрут загрузки файлов",
         if (active) "Сначала остановите прокси" else options.first { it.first == selected }.second,
@@ -248,7 +261,7 @@ fun RoutingSetting(active: Boolean) {
         title = { Text("Маршрут медиа") },
         text = {
             Column {
-                Text("Если DC4 не помогает, попробуйте режим без перенаправлений.", fontSize = 14.sp)
+                Text("Автопоиск проверяет доступные маршруты при запуске.", fontSize = 14.sp)
                 options.forEach { (key, title) ->
                     Row(Modifier.fillMaxWidth().clickable {
                         selected = key
