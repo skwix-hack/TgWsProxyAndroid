@@ -2,11 +2,11 @@
 
 Локальный MTProto-прокси для Telegram на Android. Запускается одной кнопкой, работает в фоне и открывает Telegram со ссылкой для подключения. Приложение разработано **by skwix** на основе ядра [Flowseal/tg-ws-proxy](https://github.com/Flowseal/tg-ws-proxy).
 
-**[Скачать APK 0.2.0](https://github.com/skwix-hack/TgWsProxyAndroid/releases/download/v0.2.0/TgWsProxyAndroid-0.2.0.apk)** · [Релизы](https://github.com/skwix-hack/TgWsProxyAndroid/releases) · Android 8.0+ · ARM64 · 31,5 МБ
+**[Скачать APK 0.7.0](https://github.com/skwix-hack/TgWsProxyAndroid/releases/download/v0.7.0/TgWsProxyAndroid-0.7.0.apk)** · [Релизы](https://github.com/skwix-hack/TgWsProxyAndroid/releases) · Android 8.0+ · ARM64 · 31,3 МБ
 
 ## Восстановление версии 0.7.0
 
-Исходники этой ветки восстановлены по APK версии 0.7.0 (`versionCode = 7`) и исходникам версии 0.2.0 из репозитория. Все 18 Python-модулей проверены компиляцией под Python 3.12: их инструкции и содержимое объектов кода совпадают с модулями Chaquopy из APK. Kotlin-интерфейс и служба реконструированы по доступным исходникам и результатам декомпиляции R8; возможны различия в реализации и оформлении.
+Исходники версии восстановлены по APK 0.7.0 (`versionCode = 7`) и исходникам версии 0.2.0 из репозитория. Все 18 Python-модулей проверены компиляцией под Python 3.12: их инструкции и содержимое объектов кода совпадают с модулями Chaquopy из APK. Kotlin-интерфейс и служба реконструированы по доступным исходникам и результатам декомпиляции R8; возможны различия в реализации и оформлении. Сборка Gradle и проверка подписи APK прошли успешно. Работа на физическом Android-устройстве пока не проверена.
 
 ## Быстрый старт
 
